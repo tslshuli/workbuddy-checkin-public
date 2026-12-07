@@ -21,8 +21,7 @@
   3) 遇到加密信封且本机无法解密时，明确给出可执行路径，
      **绝不把信封 JSON 写进 Secret**（旧版最大的坑）。
 
-  解密能力复用本机已安装的 WorkBuddy签到助手 skill（若存在）；未安装时会直接
-  告诉你该装什么、该跑哪条命令。
+  macOS 使用本机 WorkBuddy Electron 解密；其他情况下尝试复用本机签到 skill。
 
 依赖：
   - 本机已安装并登录 WorkBuddy 客户端（提供登录态文件）
@@ -75,9 +74,9 @@ EKEY_HINT = (
     "    ① 已安装「WorkBuddy签到助手」skill 时（推荐，最省事）：\n"
     "         python \"%s/rt_auth.py\" --export-rt\n"
     "       把输出的整段字符串填进 Secret WB_REFRESH_TOKEN。\n"
-    "    ② 设好环境变量 WORKBUDDY_ATREST_KEY（44 字符密钥）后重跑本脚本，自动解密。\n"
+    "    ② 使用支持当前客户端版本的本机解密工具导出令牌。\n"
     "    ③ 用「WorkBuddy自动签到分享包」在本机导出令牌后手动填入。\n"
-    "  提示：客户端需处于已登录状态；解密时脚本与客户端要在同一个 Windows 用户下运行。"
+    "  提示：客户端需处于已登录状态；解密时脚本与客户端要在同一个用户下运行。"
 )
 
 
@@ -99,8 +98,7 @@ def _decryptor():
     """尝试加载提供 decrypt_access_token_field 的模块（本机签到 skill）。
 
     返回 (module, 目录)；找不到返回 (None, None)。
-    本仓库**不自带**解密实现 —— 该能力需要读取客户端进程内存中的密钥，
-    不适合随公开仓库分发；因此这里只做「本机已有则复用」的软依赖。
+    此函数用于非 macOS 或内置 macOS 解密失败时的软依赖回退。
     """
     for d in SKILL_DIRS:
         if not os.path.isfile(os.path.join(d, "workbuddy_checkin.py")):
@@ -125,6 +123,20 @@ def _resolve_field(raw, mod, label):
             return None, "%s 为空" % label
         return raw.strip(), "%s：明文" % label
     if isinstance(raw, dict) and raw.get("$wbEncrypted") == 1:
+        if sys.platform == "darwin":
+            try:
+                runtime = "/Applications/WorkBuddy.app/Contents/MacOS/Electron"
+                helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mac_decrypt.js")
+                env = {k: v for k, v in os.environ.items()
+                       if not k.upper().startswith(("NODE_", "ELECTRON_"))}
+                env["ELECTRON_RUN_AS_NODE"] = "1"
+                result = subprocess.run([runtime, helper], input=json.dumps(raw).encode(),
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        env=env, timeout=45, check=True)
+                token = json.loads(result.stdout.decode("utf-8"))["token"]
+                return token, "%s：加密信封（已用本机 WorkBuddy 解密）" % label
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+                pass  # 保留原有技能模块回退路径
         if mod is None:
             return None, "%s：加密信封（本机未找到可用的解密实现）" % label
         try:
@@ -318,7 +330,7 @@ def main():
     if notes["decryptor"]:
         print("  解密能力：已复用本机模块（%s）" % notes["decryptor"])
     else:
-        print("  解密能力：未找到（加密登录态无法在本脚本内解密）")
+        print("  外部 skill 解密模块：未找到")
     print("接口域名：%s" % domain)
     print("-" * 60)
 
