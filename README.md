@@ -138,6 +138,8 @@ python scripts/sync_token_to_github.py --repo <用户名>/<仓库名>
 python scripts/sync_token_to_github.py --dry-run
 ```
 
+macOS 用户安装并登录 `/Applications/WorkBuddy.app` 后，同步脚本会使用该客户端自带的 Electron 解密本机登录态；令牌通过管道传递，不打印或写入临时文件。此方式依赖客户端内部接口，未来版本可能需要适配。
+
 脚本会自动区分登录态是**明文**还是**加密信封**，并据此选择正确的凭据：
 
 | Secret 名 | 内容 | 适用客户端 | 必填 |
